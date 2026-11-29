@@ -1,47 +1,47 @@
 from pathlib import Path
 import pandas as pd
 
-RAW_FILE = Path(__file__).resolve().parents[1] / "data" / "raw" / "online_retail_II.xlsx"
+BASE_DIR = Path(__file__).resolve().parents[1]
+RAW_FILE = BASE_DIR / "data" / "raw" / "online_retail_II.xlsx"
+CACHE_FILE = BASE_DIR / "data" / "processed" / "raw_combined.parquet"
+
+
+def load_raw_with_cache() -> pd.DataFrame:
+    if CACHE_FILE.exists():
+        print("Memuat dari cache Parquet (cepat)...")
+        return pd.read_parquet(CACHE_FILE)
+
+    print("Membaca Excel pertama kali & membuat cache Parquet...")
+    excel = pd.ExcelFile(RAW_FILE)
+    frames = [pd.read_excel(excel, sheet_name=s) for s in excel.sheet_names]
+    df = pd.concat(frames, ignore_index=True)
+
+    # Normalisasi kolom teks campuran agar kompatibel dengan Parquet
+    for col in ("Invoice", "StockCode", "Description"):
+        df[col] = df[col].astype(str)
+
+    CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(CACHE_FILE, index=False)
+    return df
 
 
 def profile_dataset() -> None:
-    excel = pd.ExcelFile(RAW_FILE)
-    print("Sheets ditemukan:", excel.sheet_names)
+    df = load_raw_with_cache()
+    print(f"Total data: {df.shape[0]:,} baris, {df.shape[1]} kolom")
 
-    frames = []
-    for sheet in excel.sheet_names:
-        part = pd.read_excel(excel, sheet_name=sheet)
-        print(f"  - {sheet}: {part.shape[0]:,} baris, {part.shape[1]} kolom")
-        frames.append(part)
+    print("\n--- 10 Baris Awal ---")
+    print(df.head(10).to_string())
 
-    df = pd.concat(frames, ignore_index=True)
-    print(f"\nTotal gabungan: {df.shape[0]:,} baris, {df.shape[1]} kolom")
-
-    print("\n--- Tipe Data ---")
-    print(df.dtypes)
-
-    print("\n--- Missing Values (Kosong) ---")
-    print(df.isnull().sum())
-
-    print(f"\n--- Duplikat Persis ---: {df.duplicated().sum():,} baris")
-
-    # Cek anomali transaksi
-    inv_str = df["Invoice"].astype(str)
-    cancellations = inv_str.str.startswith("C").sum()
-    qty_non_pos = (df["Quantity"] <= 0).sum()
-    price_non_pos = (df["Price"] <= 0).sum()
-
-    print("\n--- Anomali Transaksi ---")
-    print(f"Invoice diawali 'C' (retur/batal): {cancellations:,}")
-    print(f"Quantity <= 0                    : {qty_non_pos:,}")
-    print(f"Price <= 0                       : {price_non_pos:,}")
-
-    print("\n--- Rentang Tanggal & Pelanggan ---")
-    print(f"Tanggal awal : {df['InvoiceDate'].min()}")
-    print(f"Tanggal akhir: {df['InvoiceDate'].max()}")
-    print(f"Unique Customer ID: {df['Customer ID'].nunique():,}")
-    print("\nTop 5 Negara (berdasarkan jumlah baris):")
-    print(df["Country"].value_counts().head(5))
+    anomalies = {
+        "Customer ID Kosong": int(df["Customer ID"].isnull().sum()),
+        "Duplikat Persis": int(df.duplicated().sum()),
+        "Invoice Retur (C)": int(df["Invoice"].str.startswith("C").sum()),
+        "Quantity <= 0": int((df["Quantity"] <= 0).sum()),
+        "Price <= 0": int((df["Price"] <= 0).sum()),
+    }
+    print("\n--- Ringkasan Anomali ---")
+    for k, v in anomalies.items():
+        print(f"  {k:22s}: {v:,}")
 
 
 if __name__ == "__main__":
