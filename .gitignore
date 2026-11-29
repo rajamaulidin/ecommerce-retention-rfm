@@ -1,0 +1,15 @@
+# Data files (large binaries / local SQLite DB)
+data/raw/
+data/processed/
+data/*.db
+
+# Python cache & environment
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
